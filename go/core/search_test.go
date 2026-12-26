@@ -119,3 +119,16 @@ func TestSearchTermsEmptyQuery(t *testing.T) {
 		t.Errorf("error = %v, want invalid_query", err)
 	}
 }
+
+func TestSearchRejectsDuplicateActiveTermID(t *testing.T) {
+	doc, err := LoadCatalog("../../data/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clauses := doc.Products[0].Clauses
+	clauses[1].TermID = clauses[0].TermID
+	hits, err := doc.SearchTerms("金额", "2026-10-03", "FS-CASH", 12)
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("ambiguous terms returned %d hits, err=%v", len(hits), err)
+	}
+}

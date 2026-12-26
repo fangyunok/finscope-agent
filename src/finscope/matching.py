@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from .calculations import calculate_goal, validate_profile
-from .catalog import Catalog
+from .catalog import Catalog, can_cite
 
 
 RANKING_VERSION = "rule-baseline-v1"
@@ -15,6 +15,8 @@ LIQUIDITY_LEVEL = {"immediate": 0, "flexible": 1, "locked": 2}
 
 
 def _references(product: dict[str, Any], kind: str | None = None) -> list[dict[str, Any]]:
+    if not can_cite(product):
+        return []
     return [
         {"product_id": product["product_id"], "term_id": clause["term_id"],
          "version": product.get("version"), "effective_from": product.get("effective_from"),

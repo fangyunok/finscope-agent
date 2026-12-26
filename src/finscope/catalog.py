@@ -14,6 +14,12 @@ from typing import Any
 from .calculations import ProfileValidationError, money
 
 
+def can_cite(product: dict[str, Any]) -> bool:
+    """Each source ID must resolve to one active clause, including in exclusion reasons."""
+    return not {"version_conflict", "ambiguous_term_id", "duplicate_term_id",
+                "missing_clauses", "invalid_clause", "invalid_term_id"}.intersection(product["validation_errors"])
+
+
 class CatalogError(ValueError):
     def __init__(self, message: str, code: str = "invalid_catalog"):
         super().__init__(message)
@@ -129,6 +135,8 @@ class Catalog:
             else:
                 product = records[0]
                 product["validation_errors"] = _validation_errors(product)
+                if not isinstance(product.get("clauses"), list):
+                    product["clauses"] = []
                 result.append(product)
         # TermQA addresses terms by term_id. An ID shared by two active products
         # must never be resolved by whichever source happens to rank last.
@@ -160,7 +168,7 @@ class Catalog:
         query_tokens = set(re.findall(r"[a-z0-9_-]+|[\u4e00-\u9fff]", stripped))
         hits = []
         for product in self.products(as_of):
-            if set(product["validation_errors"]) & {"version_conflict", "ambiguous_term_id"} or (product_id and product["product_id"] != product_id):
+            if not can_cite(product) or (product_id and product["product_id"] != product_id):
                 continue
             for clause in product.get("clauses", []):
                 if not isinstance(clause, dict) or not isinstance(clause.get("content"), str) or not isinstance(clause.get("term_id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", clause["term_id"]):

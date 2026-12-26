@@ -1,17 +1,18 @@
 {
-  "evaluation_version": "synthetic-sequences-v1",
+  "evaluation_version": "synthetic-sequences-v2",
   "mode": "fixture",
   "synthetic": true,
   "model_used": false,
   "model_calls": 0,
   "tool_calls": 83,
+  "replayed_analyses": 1,
   "cases_total": 20,
   "cases_passed": 20,
-  "duration_ms": 5795,
+  "duration_ms": 4399,
   "cases": [
     {
       "case_id": "baseline_restart",
-      "description": "确认画像重启后计算7000/1500向上取整为5个月",
+      "description": "重启后重放相同请求复用原记录，新请求独立计算仍需5个月",
       "passed": true,
       "steps": [
         {
@@ -22,7 +23,9 @@
         {
           "step": 2,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         },
         {
           "step": 3,
@@ -32,7 +35,16 @@
         {
           "step": 4,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": true,
+          "tool_calls": 0
+        },
+        {
+          "step": 5,
+          "operation": "analyze",
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -59,7 +71,9 @@
         {
           "step": 4,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -76,7 +90,9 @@
         {
           "step": 2,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         },
         {
           "step": 3,
@@ -91,7 +107,9 @@
         {
           "step": 5,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -118,7 +136,9 @@
         {
           "step": 4,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -145,7 +165,9 @@
         {
           "step": 4,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -177,7 +199,9 @@
         {
           "step": 5,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -204,7 +228,9 @@
         {
           "step": 4,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -221,7 +247,9 @@
         {
           "step": 2,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         },
         {
           "step": 3,
@@ -246,7 +274,9 @@
         {
           "step": 7,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 1
         }
       ]
     },
@@ -263,7 +293,9 @@
         {
           "step": 2,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         },
         {
           "step": 3,
@@ -283,7 +315,9 @@
         {
           "step": 6,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 1
         }
       ]
     },
@@ -310,7 +344,9 @@
         {
           "step": 4,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -332,7 +368,9 @@
         {
           "step": 3,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 1
         }
       ]
     },
@@ -354,7 +392,9 @@
         {
           "step": 3,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -376,7 +416,9 @@
         {
           "step": 3,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -398,7 +440,9 @@
         {
           "step": 3,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -420,7 +464,9 @@
         {
           "step": 3,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -442,7 +488,9 @@
         {
           "step": 3,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -464,7 +512,9 @@
         {
           "step": 3,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -501,7 +551,9 @@
         {
           "step": 6,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },
@@ -533,7 +585,9 @@
         {
           "step": 5,
           "operation": "analyze",
-          "passed": true
+          "passed": true,
+          "replayed": false,
+          "tool_calls": 4
         }
       ]
     },

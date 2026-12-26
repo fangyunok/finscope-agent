@@ -108,6 +108,16 @@ func referenceTerms(product *Product, kind string) []string {
 	return out
 }
 
+func canCite(validationErrors []string) bool {
+	for _, code := range validationErrors {
+		switch code {
+		case "version_conflict", "ambiguous_term_id", "duplicate_term_id", "invalid_clause", "invalid_term_id", "missing_clauses":
+			return false
+		}
+	}
+	return true
+}
+
 // MatchProducts replicates matching.match_products. It validates the profile
 // (with preferences), applies the hard constraints in order, scores survivors,
 // and sorts by (-score, product_id).
@@ -130,11 +140,15 @@ func MatchProducts(raw map[string]string, products []*Product, asOf string, excl
 
 	for _, product := range products {
 		var reasons []Reject
+		verrs := validateProduct(product)
 		reject := func(code, message, kind string) {
-			reasons = append(reasons, Reject{Code: code, Message: message, SourceTerms: referenceTerms(product, kind)})
+			sources := []string{}
+			if canCite(verrs) {
+				sources = referenceTerms(product, kind)
+			}
+			reasons = append(reasons, Reject{Code: code, Message: message, SourceTerms: sources})
 		}
 
-		verrs := validateProduct(product)
 		if len(verrs) > 0 {
 			reject("catalog_incomplete_or_conflicting", "条款结构缺失、无效或有版本冲突："+strings.Join(verrs, ", "), "")
 		} else {

@@ -1,5 +1,5 @@
 {
-  "evaluation_version": "synthetic-sequences-v1",
+  "evaluation_version": "synthetic-sequences-v2",
   "synthetic": true,
   "label_origin": "Manually specified cashflow arithmetic and scenario constraints; no model outputs used as labels.",
   "base_profile": {
@@ -16,7 +16,7 @@
   "cases": [
     {
       "case_id": "baseline_restart",
-      "description": "确认画像重启后计算7000/1500向上取整为5个月",
+      "description": "重启后重放相同请求复用原记录，新请求独立计算仍需5个月",
       "actions": [
         {
           "operation": "confirm_profile",
@@ -29,6 +29,7 @@
         {
           "operation": "analyze",
           "name": "before",
+          "request_id": "before-restart",
           "expected": {
             "result.model_used": false,
             "result.calculation.monthly_surplus": "1500.00",
@@ -44,7 +45,18 @@
         },
         {
           "operation": "analyze",
+          "name": "replay",
+          "request_id": "before-restart",
+          "same_run_as": "before",
+          "expected": {
+            "result.profile_version": 1,
+            "result.calculation.months_to_goal": 5
+          }
+        },
+        {
+          "operation": "analyze",
           "name": "latest",
+          "request_id": "after-restart",
           "expected": {
             "result.model_used": false,
             "result.profile_version": 1,

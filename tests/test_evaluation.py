@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from finscope.evaluation import evaluate_cases
+from finscope.evaluation import _check, evaluate_cases
 from finscope.resources import data_path
 
 
@@ -20,8 +20,16 @@ class SyntheticSequenceEvaluationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(report["cases_passed"], 20)
             self.assertFalse(report["model_used"])
             self.assertEqual(report["model_calls"], 0)
-            self.assertGreater(report["tool_calls"], 20)
+            self.assertEqual(report["tool_calls"], 83)
+            self.assertEqual(report["replayed_analyses"], 1)
+            baseline = report["cases"][0]["steps"]
+            self.assertEqual([step["tool_calls"] for step in baseline if step["operation"] == "analyze"], [4, 0, 4])
             self.assertEqual(json.loads(output.read_text(encoding="utf-8")), report)
+
+    def test_boolean_labels_cannot_be_satisfied_by_integer_values(self):
+        for actual, expected in [(1, True), (False, 0), (True, 1)]:
+            with self.subTest(actual=actual, expected=expected), self.assertRaises(AssertionError):
+                _check({"field": actual}, {"field": expected})
 
     def test_labels_are_unique_and_bundled_copy_matches(self):
         source = data_path("evaluation_cases.json")

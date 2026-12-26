@@ -48,14 +48,7 @@ func (d *CatalogDocument) SearchTerms(query, asOf string, productID string, limi
 	var hits []SearchHit
 	for _, product := range d.ActiveProducts(asOf) {
 		verrs := validateProduct(product)
-		excluded := false
-		for _, e := range verrs {
-			if e == "version_conflict" || e == "ambiguous_term_id" {
-				excluded = true
-				break
-			}
-		}
-		if excluded || (productID != "" && product.ProductID != productID) {
+		if !canCite(verrs) || (productID != "" && product.ProductID != productID) {
 			continue
 		}
 		for _, clause := range product.Clauses {
