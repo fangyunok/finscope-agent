@@ -1,102 +1,132 @@
-# FinScope：用户画像驱动的金融需求分析 Agent
+# FinScope · 记住已确认资料的金融需求分析 Agent
 
 [![FinScope checks](https://github.com/fangyunok/finscope-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/fangyunok/finscope-agent/actions/workflows/ci.yml)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://github.com/fangyunok/finscope-agent/blob/main/pyproject.toml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 
-**面向财经业务的金融助手 Agent：确认式跨会话 Memory → MCP 工具链 → 确定性收支计算 → 硬约束过滤与规则排序 → 带来源的条款问答。**
+**把目标期限从 6 个月改成 3 个月，下一次分析该用哪个值？** FinScope 把新资料先存成待确认提议。用户确认前，跨会话分析沿用旧版本。确认后，服务按新期限重新计算，并拒绝仍在使用旧版本的写入。
 
-把「用户确认的跨会话画像、确定性收支计算、模拟产品约束匹配、带来源的条款检索」串成一条可复现的 Agent 链路：**资料先确认再写入**，金额由 Decimal 程序计算，产品先过硬约束再排序，条款回答必须逐字回指来源。画像的修改、删除与跨用户隔离全部由业务服务在 SQLite 写事务内控制——模型既不参与数值计算，也不能自行确认资料或指定登录身份。
+[演示用户 Alice](data/demo_users.json) 每月收入 8,000 元，必要支出 6,500 元，已有 5,000 元，目标是存到 12,000 元。假设收支不变、忽略利息，差额 7,000 元需要 **5 个完整月份** 才能补足。期限从 6 个月改为 3 个月并确认后，分析结果从「可按期达到」变成「无法按期达到」。
 
-单机可复现部署，随附完整合成数据集（20 个用户画像 / 9 条模拟产品 / 54 条条款），安装后无需任何外部服务即可跑通全链路。本地 Windows / Python 3.12 通过 **100 项测试**，20 组独立模拟跨会话序列 **20 / 20 通过**；跨平台结果以顶部 CI 链接为准。
+[运行示例](#运行示例) · [工作台截图](docs/assets/workbench.png) · [20 组场景和预期结果](data/evaluation_cases.json) · [逐步评测报告](docs/evaluation_report.json) · [Go 实现](go/docs/go-sidecar.md)
 
-![FinScope 本机工作台：确认画像、现金流计算及模拟产品匹配](docs/assets/workbench.png)
+> 全部用户、产品和条款均为合成数据。项目用于验证记忆、计算和工具调用，不提供投资建议或资金操作。
 
-## 先看结论
+![FinScope 本地工作台显示已确认画像、目标差额、达成时间和模拟产品](docs/assets/workbench.png)
 
-| 能力 | 实现与口径 |
-| --- | --- |
-| 确认式跨会话 Memory | 资料先落为**提议**（含基础版本、内容摘要、字段差异与来源），确认时用 `proposal_id` + 当前画像版本 + 64 位内容哈希三方校验，并在写事务内重新核对；成功后画像版本 +1、写入字段级来源；重建服务实例后按同一版本读回 |
-| 删除与并发写回阻断 | 删除递增 `memory_epoch`，持旧代次的在途分析与待确认提议在完成时被拒绝；旧 `run_id` 返回 404。序列评测中的 `memory_delete` / `stale_proposal` / `user_isolation` 用例逐项断言 |
-| 幂等与请求复用 | `request_id` 与 输入 / 模式 / 画像版本 / 记忆代次 / 反馈版本 五元组哈希绑定：完全一致才复用同一结果，任一状态变化返回 409，而不是把旧结果当成新条件下的分析 |
-| 确定性金额计算 | Decimal 精度 50 位上下文；输入限定非负人民币字符串且 ≤ 2 位小数；达成月数按 `ROUND_CEILING` 向上取整、金额不舍入；结果自带单位、舍入规则与完整假设清单，模型不参与任何数值计算 |
-| 计算正确性 | 39 项领域用例覆盖单位、精度、边界与非法输入；Alice 使用预计算标签比对（月结余 `1500.00` 元、目标差额 `7000.00` 元、5 个完整月份），Bob 使用独立的确认约束与候选标签 |
-| 产品匹配与排除解释 | 4 项硬约束（金额区间、锁定期 ≤ 目标期限、流动性、风险标签）先于排序执行，应急目标额外附加「仅立即取用」约束；不匹配项返回具体排除原因并挂载对应来源条款 |
-| 规则排序 | `rule-baseline-v1`：目标契合 40 / 流动性契合 30 / 期限契合 20 / 风险契合 10 / 费用惩罚 ≤ 10，权重为版本化设计配置并随结果一并返回，同分按 `product_id` 升序；模型不能调整权重或改写分数 |
-| 条款检索与版本治理 | 生效日期过滤先于检索；同一 `product_id` 出现多条生效版本时统一标记 `version_conflict` 并整体排除，跨产品重名 `term_id` 标记 `ambiguous_term_id` 拒绝解析；每条命中返回 `term_id`、版本与生效区间 |
-| 引用核验 | 模型答复必须同时通过结构与逐字双重校验：`answer_quote` 出现在 `answer` 中、`source_quote` 出现在被引条款原文中、`term_id` 来自本次检索结果；任一不符整体拒绝并返回 502 |
-| MCP 工具链 | 5 个工具（`get_my_profile` / `calculate_financial_goal` / `match_products` / `search_financial_terms` / `propose_profile_update`）经真实 MCP Client / Server 协议调用；身份绑定服务端上下文，工具参数走白名单校验，默认 15 s 超时，超时与协议错误分别映射为 504 / 502 |
-| 服务化与安全 | Starlette ASGI 服务 + 内置网页工作台；登录签发 HMAC 签名 HttpOnly Cookie，请求经同源中间件校验，正文上限 32 KiB；服务默认只监听回环地址 |
-| 工程交付 | Ubuntu / Windows × Python 3.11 / 3.12 CI 矩阵覆盖依赖安装、全部测试、打包数据一致性、wheel 构建与源码目录外安装、`demo`、20 组序列与真实 HTTP smoke；wheel 内 15 个 Python 模块 + 3 个 JSON 与源码逐字节一致，仅需 38 项锁定依赖 |
-| 自动化测试 | **100 项通过**（领域 39 / 记忆与业务 27 / Agent 与模型协议 19 / ASGI 网页 13 / 序列与打包 2），**20 / 20** 组模拟跨会话序列通过，执行 83 次真实 MCP 调用、0 次模型调用 |
+## 运行示例
 
-## 系统架构
-
-```mermaid
-flowchart LR
-    U[网页 / CLI] --> S[服务端可信身份]
-    S --> P[资料提议]
-    P -->|版本 + 哈希三方校验| D[(SQLite 已确认画像)]
-    S --> A[分析编排]
-    D --> T[MCP 工具网关]
-    A --> T
-    T --> C[Decimal 收支计算]
-    T --> M[硬约束过滤 + 规则排序]
-    T --> R[生效条款检索]
-    C --> O[带版本与工具轨迹的结果]
-    M --> O
-    R --> O
-    R --> Q[条款问答与引用核验]
-```
-
-分层职责、确认事务、删除语义与工具约束见[架构与数据边界](docs/ARCHITECTURE.md)。
-
-## 快速开始
-
-需要 Python 3.11 或 3.12。首次安装会从包索引下载依赖。
-
-Windows PowerShell：
-
-```powershell
-git clone https://github.com/fangyunok/finscope-agent.git
-cd finscope-agent
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.lock.txt
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m finscope doctor --mode fixture
-.\.venv\Scripts\python.exe -m finscope serve --mode fixture
-```
-
-Linux / macOS：
+使用 Python 3.11 或 3.12。首次安装需要联网，`fixture` 模式在本地运行，无需模型服务、API 密钥或 Go 环境。
 
 ```bash
 git clone https://github.com/fangyunok/finscope-agent.git
 cd finscope-agent
+```
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock.txt
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m finscope doctor --mode fixture
+.\.venv\Scripts\python.exe -m finscope demo --db runs/demo.sqlite --mode fixture
+```
+
+**Linux / macOS**
+
+```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.lock.txt
 .venv/bin/python -m pip install -e '.[dev]'
 .venv/bin/python -m finscope doctor --mode fixture
-.venv/bin/python -m finscope serve --mode fixture
+.venv/bin/python -m finscope demo --db runs/demo.sqlite --mode fixture
 ```
 
-访问 <http://127.0.0.1:7862> 并选择演示用户。登录使用内置演示账号选择器签发 HMAC 会话 Cookie，服务默认只监听回环地址；面向多用户部署时把登录端点替换为外部身份提供方即可，会话校验与业务授权逻辑保持不变。
+[`demo`](src/finscope/cli.py) 会模拟确认资料、重建服务、修改期限，最后删除演示用户 Alice 的记忆和记录。请保留单独的演示数据库，避免与工作台共用。可用以下字段核对输出。
 
-数据库默认保存到当前工作目录 `runs/finscope.sqlite`，可用 `--db` 或进程环境变量 `FINSCOPE_DB_PATH` 指定路径。种子导入只写入用户目录，不会自动确认任何画像；界面中的示例资料仍需核对后手动确认。
+| 操作 | 输出字段 | 含义 |
+| --- | --- | --- |
+| 确认后分析 | `monthly_surplus="1500.00"`，`goal_gap="7000.00"`，`months_to_goal=5` | 收支计算由 `Decimal` 完成，所需月数向上取整。 |
+| 重建服务 | `profile_restored=true` | 从 SQLite 读回同一版本的已确认资料。 |
+| 确认 3 个月期限 | `updated_horizon_feasible=false` | 期限变短，所需月份仍为 5 个月。 |
+| 删除记忆 | `old_run_inaccessible=true`，`final_status="needs_profile"` | 旧分析不可访问，新任务要求补充并确认资料。 |
 
-## 演示与检查
+### 手动试一次未确认变更
+
+在 Windows 使用下面的命令。Linux / macOS 将后续命令中的 `.\.venv\Scripts\python.exe` 换成 `.venv/bin/python`。
 
 ```powershell
-.\.venv\Scripts\python.exe -m finscope demo --db runs/demo.sqlite --mode fixture
+.\.venv\Scripts\python.exe -m finscope serve --mode fixture
+```
+
+1. 打开 <http://127.0.0.1:7862>，切换到 `alice`。在全新工作台点击「填入模拟资料」和「核对画像变更」，勾选确认声明，点击「确认此版本变更」。
+2. 点击「使用当前画像分析」。在目标计算结果中核对 5 个月，并查看唯一符合约束的模拟候选 `FS-CASH`。
+3. 将表单期限改为 3 个月，点击「核对画像变更」，暂时保留待确认状态。使用默认分析消息再次分析，结果仍应显示 6 个月的已确认期限。
+4. 确认该版本变更，再次分析。此时期限为 3 个月，可展开「查看计算输入、排序依据与 MCP 调用轨迹」核对依据。
+
+离线模式下，普通文本消息会触发基于已确认画像的分析。要直接通过消息提出变更，可输入 `{"horizon_months": 3}`。[解析规则](src/finscope/model.py) · [HTTP 与 MCP 示例](docs/API.md)
+
+工作台默认只监听回环地址，使用演示账号选择器和签名会话 Cookie。数据库默认位于 `runs/finscope.sqlite`，可通过 `--db` 或 `FINSCOPE_DB_PATH` 修改。种子导入只创建用户目录，示例资料仍需手动确认。面向多用户部署的身份接入计划见[演进路线](docs/ROADMAP.md)。
+
+## 记忆、计算与引用
+
+```mermaid
+flowchart TD
+    A[网页或 CLI] --> B{输入包含资料变更?}
+    B -->|是| C[生成差异提议]
+    C --> D[人工确认版本和内容摘要]
+    D --> E[(SQLite 已确认画像)]
+    B -->|否| F[通过 MCP 读取当前画像]
+    E --> F
+    F --> G[Decimal 计算目标与期限]
+    F --> H[硬约束过滤和规则排序]
+    G --> I[带画像版本和工具轨迹的分析结果]
+    H --> I
+    A --> J[只读条款问答]
+    J --> K[按生效日期检索并核对引用]
+```
+
+### 如何防止旧资料写回来
+
+| 情况 | 服务端处理 |
+| --- | --- |
+| 同时确认或修改同一份提议 | [确认事务](src/finscope/service.py)核对 `proposal_id`、画像基础版本和内容摘要。写入后递增版本并保留字段来源，已过期的提议失效。 |
+| 删除时仍有分析进行 | 清除该用户在应用数据库中的画像、字段来源、历史、提议、反馈、运行与事件记录，递增 `memory_epoch`，拦截旧请求写回。[并发与隔离测试](tests/test_service.py) |
+| 重试相同请求 | 对同一用户的 `request_id` 比对输入、模式、画像版本、记忆代次和反馈版本。完全相同的已完成结果可以复用，仍在执行或状态冲突时返回 409。 |
+| 用户收藏或排除某个候选 | 收藏保留兴趣信号，明确排除会影响候选列表。风险偏好只随确认后的画像变更更新。 |
+
+[工具网关](src/finscope/tools.py)将身份绑定到服务端上下文。五个 MCP 工具分别读取本人画像、计算目标、匹配产品、检索条款和提出画像变更。确认动作由用户通过业务接口完成。工具参数需通过白名单，默认超时 15 秒，超时和协议错误分别映射为 504、502。
+
+### 为什么能匹配却赶不上期限
+
+[现金流计算](src/finscope/calculations.py)和[产品筛选](src/finscope/matching.py)回答两个问题。前者判断何时能达到目标，后者判断可用余额与哪些模拟产品的条款相符。即使有符合条件的候选，目标仍可能无法按期达到。
+
+- **金额**使用非负人民币字符串，最多两位小数。计算使用 50 位精度的 `Decimal` 上下文，所需完整月数按 `ROUND_CEILING` 取整。已达成目标、结余为零和负结余都有[独立测试](tests/test_calculations.py)。
+- **筛选**先核对金额区间、锁定期限、流动性和风险上限。应急目标额外要求立即取用。被排除的产品返回理由和相关条款。
+- **排序**采用 `rule-baseline-v1`。目标、流动性、期限、风险的最高分依次为 40、30、20、10，费用最多扣 10 分。同分按 `product_id` 升序。分数仅描述规则匹配程度。
+
+[模拟目录](data/catalog.json)有 8 个产品的有效版本和 1 份历史版本，共 54 条条款。示例分析按固定日期 `2026-10-03` 检索。[目录实现](src/finscope/catalog.py)先筛生效区间，再按关键词检索。生效版本冲突或条款 ID 歧义会阻止相关记录进入检索结果。
+
+[条款问答](src/finscope/agent.py)在离线模式直接展示原文。接入模型后，程序核对引用 ID、回答片段及条款片段是否分别存在于对应文本。通过字面校验的结果标记为 `pending_review` 和 `semantic_support_verified=false`，原文是否支持结论仍需人工核查。
+
+## 验证结果与复现
+
+[已保存的评测报告](docs/evaluation_report.json)记录了 **20 / 20 组模拟序列通过，83 次本地 MCP 调用，0 次模型调用**。每组使用独立临时数据库，预先标注计算结果与行为约束。报告覆盖跨会话恢复、待确认修改、删除、用户隔离、金额边界和条款版本，不衡量真实模型准确率或投资收益。
+
+```powershell
 .\.venv\Scripts\python.exe -m finscope evaluate --output runs/evaluation.json
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m build --wheel
 ```
 
-`demo` 覆盖画像提议与确认、通过 MCP 分析、重建服务实例后读取资料、确认期限变更以及删除验证。`evaluate` 在独立临时数据库中执行 20 组预先标注的模拟跨会话序列，逐案例记录步骤与标签满足情况，并统计工具调用、模型调用与合成数据标记；退出码非零表示某项验收不满足。
+[本地验证记录](docs/EVALUATION.md)列出 100 项 Python 测试，涵盖 39 项领域规则、27 项记忆与业务逻辑、19 项 Agent 和模型协议、13 项网页接口、2 项序列与打包检查。[CI 工作流](.github/workflows/ci.yml)在 Ubuntu / Windows 与 Python 3.11 / 3.12 上运行，另检查数据副本、wheel 独立安装和实际 HTTP 请求。
 
-## 接入 Qwen
+## 可选扩展
 
-`.env.example` 是配置参考；应用只读取**进程环境变量**，不会自动加载 `.env`。密钥与个人数据库请勿提交。
+### 接入 Qwen 或兼容 API
+
+模型负责从用户明确提供的文本中提取变更字段，以及依据检索条款生成带引用的回答。应用仅读取进程环境变量，配置参考 [`.env.example`](.env.example)。下面的服务地址和模型 ID 需与本机部署一致。
 
 ```powershell
 $env:FINSCOPE_QWEN_BASE = "http://127.0.0.1:11435/v1"
@@ -105,35 +135,19 @@ $env:FINSCOPE_QWEN_MODEL = "qwen3:4b-instruct"
 .\.venv\Scripts\python.exe -m finscope serve --mode qwen
 ```
 
-地址需包含 `/v1`。`doctor` 会检查模型目录与目标模型是否就绪。本地服务可用可选变量 `FINSCOPE_QWEN_KEY` 提供密钥；其他 OpenAI 兼容服务改用 `FINSCOPE_API_BASE` / `_MODEL` / `_KEY` 并选择 `--mode api`。
+`doctor` 仅检查模型目录。需要密钥时配置 `FINSCOPE_QWEN_KEY`，其他 OpenAI 兼容服务使用 `FINSCOPE_API_BASE`、`FINSCOPE_API_MODEL`、`FINSCOPE_API_KEY` 并选择 `--mode api`。密钥与个人数据库请勿提交。
 
-模型只承担两件事：从明确文本中抽取画像字段补丁、依据给定条款生成带引用的回答。确认画像、指定登录身份、改动计算公式、调整排序权重都不在模型可调用范围内——这些能力只存在于服务端接口，而确认接口不作为模型工具暴露。
+### Go 计算服务与 MCP Server
 
-## 设计边界
+[Go 模块](go/)用 `math/big.Rat` 实现现金流计算，另提供约束匹配、规则评分和条款检索。[金额和匹配测试](go/core/matching_test.go)与[检索测试](go/core/search_test.go)使用 Python 参考结果核对样例。SQLite 记忆、版本确认和模型抽取仍由 Python 服务处理。
 
-以下是明确的设计取舍，不是待补的缺口：
+在独立终端进入仓库根目录，使用 [`go.mod`](go/go.mod) 指定的 Go 版本运行测试。
 
-- **模型权限被显式收窄**。抽取与问答之外的动作一律不通向模型：计算由 `calculations.py` 的 Decimal 运算完成，排序由 `matching.py` 的固定规则完成，画像写入必须先经人工确认接口。因此模型输出中的任何数值都不会进入结果。
-- **风险偏好只接受显式确认**。收藏、排除、点击与聊天语气只作为兴趣信号记录，代码中这些行为与风险字段的更新路径是分开的，互不触发。
-- **产品目录是合成数据**。9 条模拟产品与 54 条条款由本仓库维护，不含收益率、不接入任何资金操作。替换 `src/finscope/data/catalog.json` 并保持字段结构，即可迁移到自有条款库。
-- **引用核验保证的是可追溯性**。逐字校验保证回答片段与被引条款一致、引用 ID 合法，因此结果状态为 `pending_review`（可进入人工核查）。
-- **删除作用于应用数据库**。删除会清理该用户的画像、字段来源、历史、提议、反馈与个人运行记录，并递增记忆代次。
+```bash
+cd go
+go test ./...
+```
 
-更完整的验证范围见[项目状态与验证范围](docs/STATE.md)，评测口径见[评测说明](docs/EVALUATION.md)，后续演进见[演进路线](docs/ROADMAP.md)。
+在 `go/` 内可运行 `go run ./cmd/finscope-sidecar` 启动计算与匹配 HTTP 服务，或运行 `go run ./cmd/finscope-mcp` 启动包含三个无状态工具的 stdio MCP Server。详见[接入说明](go/docs/go-sidecar.md)。
 
-## Go 计算侧车
-
-确定性计算与检索热路径（金额校验、现金流目标、产品硬约束匹配与规则打分、条款关键词检索）另有一套**语义对等的 Go 实现**，位于 [`go/`](go/) 目录，用 `math/big.Rat` 精确有理数运算与 Python `Decimal` 语义对齐，通过 [`go/core/matching_test.go`](go/core/matching_test.go) 与 [`go/core/search_test.go`](go/core/search_test.go) 的黄金对拍测试锁定与 Python oracle 逐字段一致。三个无状态工具（`calculate_financial_goal` / `match_products` / `search_financial_terms`）另以 `mark3labs/mcp-go` 注册成**真正的 stdio MCP Server**（[`go/mcpserver`](go/mcpserver)），可被任意 MCP Host 接入。这一层只做纯计算与检索，模型抽取、有状态记忆工具、SQLite 事务与乐观锁仍由 Python 服务负责。详见 [Go 计算侧车](go/docs/go-sidecar.md)。
-
-## 工程资料
-
-| 文档 | 内容 |
-| --- | --- |
-| [架构与数据边界](docs/ARCHITECTURE.md) | 分层、确认事务、删除语义、工具约束 |
-| [接口说明](docs/API.md) | HTTP 与 MCP 接口、请求示例 |
-| [评测说明](docs/EVALUATION.md) | 测试范围、序列标签、复现命令 |
-| [项目状态与验证范围](docs/STATE.md) | 验证清单、数据规模、复现命令 |
-| [演进路线](docs/ROADMAP.md) | 检索层、编排层、评测层与服务层的后续方向 |
-| [项目描述材料](docs/RESUME_ENTRY.md) | 可核实的项目描述及演示顺序 |
-
-依赖版本锁定在 `requirements.lock.txt`。CI 覆盖 Ubuntu / Windows 与 Python 3.11 / 3.12，并额外检查 wheel 在源码目录之外安装、`demo` 执行与启动 HTTP 服务。代码与模拟数据采用 [MIT License](LICENSE)。
+[架构与数据边界](docs/ARCHITECTURE.md) · [验证范围](docs/STATE.md) · [演进路线](docs/ROADMAP.md) · [MIT 许可](LICENSE)
